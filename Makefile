@@ -4,7 +4,7 @@ PKG_NAME:=minieap
 PKG_VERSION:=0.94.2
 PKG_RELEASE:=3
 PKG_MAINTAINER:=Railgun-wiki <64968531+Railgun-wiki@users.noreply.github.com>
-PKG_LICENSE:=GPLv3
+PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/minieap-$(PKG_VERSION)

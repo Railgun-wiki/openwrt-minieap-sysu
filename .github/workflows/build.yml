@@ -1,4 +1,4 @@
-name: Build MiniEAP IPK
+name: Build MiniEAP Package
 
 on:
   push:
@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       openwrt_version:
-        description: 'OpenWrt/ImmortalWrt Version'
+        description: 'OpenWrt SDK Version'
         required: true
-        default: '23.05.4'
+        default: '25.12.2'
 
 jobs:
   build:
@@ -26,13 +26,10 @@ jobs:
       matrix:
         include:
           - target: 'ramips-mt7621'
-            sdk_image: 'openwrt/sdk:ramips-mt7621-23.05.5'
             arch: 'mipsel_24kc'
           - target: 'mediatek-filogic'
-            sdk_image: 'openwrt/sdk:mediatek-filogic-23.05.5'
             arch: 'aarch64_cortex-a53'
           - target: 'x86-64'
-            sdk_image: 'openwrt/sdk:x86-64-23.05.5'
             arch: 'x86_64'
 
     steps:
@@ -41,26 +38,40 @@ jobs:
         with:
           path: package-src
 
-      - name: Build IPK in Docker SDK
+      - name: Build package in Docker SDK
         run: |
+          SDK_VERSION="${{ github.event.inputs.openwrt_version || '25.12.2' }}"
+          SDK_IMAGE="openwrt/sdk:${{ matrix.target }}-${SDK_VERSION}"
+          echo "Using SDK image: ${SDK_IMAGE}"
           mkdir -p output
           docker run --rm -u 0:0 \
-            -v "$GITHUB_WORKSPACE/package-src:/home/build/openwrt/package/minieap" \
-            -v "$GITHUB_WORKSPACE/output:/home/build/openwrt/bin" \
-            ${{ matrix.sdk_image }} \
-            /bin/bash -c "make defconfig && make package/minieap/compile V=s -j\$(nproc)"
+            -v "$GITHUB_WORKSPACE/package-src:/mnt/minieap:ro" \
+            -v "$GITHUB_WORKSPACE/output:/mnt/bin" \
+            "${SDK_IMAGE}" \
+            /bin/bash -euo pipefail -c '
+              WORKDIR="$(pwd)"
+              if [ -x ./setup.sh ] && [ ! -d ./scripts ]; then
+                ./setup.sh
+              fi
+              rm -rf "${WORKDIR}/package/minieap"
+              cp -a /mnt/minieap "${WORKDIR}/package/minieap"
+              make defconfig
+              make package/minieap/compile V=s -j"$(nproc)"
+              cp -a "${WORKDIR}/bin/." /mnt/bin/
+            '
 
-      - name: Collect IPK artifacts
+      - name: Collect package artifacts
         run: |
           mkdir -p dist
-          find output -type f -name "minieap*.ipk" -exec cp -v {} dist/ \;
+          find output -type f \( -name "minieap*.apk" -o -name "minieap*.ipk" \) -exec cp -v {} dist/ \;
           ls -la dist/
+          test -n "$(ls -A dist/)"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: minieap-${{ matrix.target }}
-          path: dist/*.ipk
+          path: dist/*
 
   release:
     name: Create Release
@@ -71,16 +82,16 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          path: all-ipks
+          path: all-pkgs
 
       - name: Prepare Release Assets
         run: |
           mkdir -p release-assets
-          find all-ipks -type f -name "*.ipk" -exec cp -v {} release-assets/ \;
+          find all-pkgs -type f \( -name "*.apk" -o -name "*.ipk" \) -exec cp -v {} release-assets/ \;
           ls -la release-assets/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: release-assets/*.ipk
+          files: release-assets/*
           generate_release_notes: true
